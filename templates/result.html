@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Extraction Results</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+    <div class="container result-container">
+        <h1>Extraction Results</h1>
+        <p>Your invoices have been processed. Review the extracted data below.</p>
+
+        <div class="actions">
+            <a href="{{ url_for('download_excel') }}" class="btn-secondary">Download All as Excel</a>
+            <a href="{{ url_for('input_audit') }}" class="btn-primary">Enter New Invoice Details</a>
+            <a href="{{ url_for('home') }}" class="btn-secondary">Back to Home</a>
+        </div>
+
+        {% for result in results %}
+        <div class="card">
+            <div class="card-header">
+                <h2>{{ result.Original_File }}</h2>
+                <span class="badge">{{ result.Confidence_Score }}</span>
+            </div>
+            <div class="card-body">
+                <div class="data-grid">
+                    <div class="data-item"><strong>Name:</strong> {{ result.Name }}</div>
+                    <div class="data-item"><strong>Invoice No:</strong> {{ result.Invoice_Number }}</div>
+                    <div class="data-item"><strong>Date:</strong> {{ result.Date }}</div>
+                    <div class="data-item"><strong>GST No:</strong> {{ result.GST_Number }}</div>
+                    <div class="data-item"><strong>Amount:</strong> {{ result.Amount }}</div>
+                    {% if result.IGST_18 and result.IGST_18 != '0.00' %}
+                    <div class="data-item"><strong>IGST (18%):</strong> {{ result.IGST_18 }}</div>
+                    {% else %}
+                    <div class="data-item"><strong>CGST (9%):</strong> {{ result.CGST_9 }}</div>
+                    <div class="data-item"><strong>SGST (9%):</strong> {{ result.SGST_9 }}</div>
+                    {% endif %}
+                    <div class="data-item highlight"><strong>Total:</strong> {{ result.Total_Amount }}</div>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+        <div class="footer">Designed by Vignesh</div>
+    </div>
+</body>
+
+</html>

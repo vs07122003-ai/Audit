@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Billing Data Extractor</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='theme.js') }}"></script>
+</head>
+
+<body>
+    <div id="loader" class="loader-wrapper">
+        <div class="loader-container">
+            <div class="orbital-ring"></div>
+            <img src="{{ url_for('static', filename='logo_transparent.png') }}" alt="Logo" class="loader-logo">
+        </div>
+        <p>Analyzing Financial Data...</p>
+    </div>
+    <div class="top-nav">
+        <div id="live-clock"></div>
+        <div style="display:flex; gap:10px;">
+            <a href="{{ url_for('home') }}" class="btn-logout" style="background:rgba(30,58,138,0.1); color:var(--primary); border-color:rgba(30,58,138,0.2);">← Dashboard</a>
+        </div>
+    </div>
+    
+    <div class="container upload-container">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <h1 style="margin: 0; color: var(--primary);">Input Auditing</h1>
+            <div style="display: flex; gap: 10px;">
+                <button onclick="window.print()" class="btn-secondary">⎙ Print</button>
+                <a href="{{ url_for('home') }}" class="btn-secondary" style="margin: 0;">← Back</a>
+                <a href="{{ url_for('manage_parties') }}" class="btn-secondary" style="margin: 0;">Parties</a>
+            </div>
+        </div>
+        <p style="margin-top:0;">Automate your invoice processing securely and rapidly.</p>
+
+        {% with messages = get_flashed_messages() %}
+        {% if messages %}
+        <ul class="flashes">
+            {% for message in messages %}
+            <li>{{ message }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% endwith %}
+
+        <form action="/process_batch" method="post" id="billing-form">
+            <input type="hidden" id="audit-month-selector" value="{{ audit_month }}">
+            {% if audit_month %}
+            <div style="background: #f8fafc; padding: 5px 10px; border-radius: 4px; margin-bottom: 15px; display: inline-block; border: 1px solid #cbd5e1; font-size: 13px; color: #475569;">
+                <strong>Global Audit Month Active:</strong> {{ audit_month }}
+            </div>
+            {% endif %}
+
+            <div id="bills-container">
+                {% if existing_records %}
+                {% for r in existing_records %}
+                <div class="bill-card" data-bill-type="{{ r.Bill_Type }}"
+                    style="border: 1px solid var(--border-color); padding: 15px; margin-bottom: 20px; border-radius: 8px; background: white; position: relative;">
+                    <input type="hidden" name="bill_type[]" value="{{ r.Bill_Type }}" class="bill-type-input">
+                    <button type="button" class="btn-small"
+                        style="position: absolute; right: 10px; top: 10px; background: #fee2e2; color: #b91c1c; border:none; cursor:pointer;"
+                        onclick="removeBill(this)">Remove</button>
+                    <h3 class="form-title bill-title" style="margin-top: 0; border:none;">
+                        Bill Entry ({{ 'IGST' if r.Bill_Type == 'igst' else 'CGST/SGST' }})
+                    </h3>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Name</label>
+                            <input type="text" name="manual_name[]" class="form-control name-input" placeholder="Name"
+                                list="party-list" oninput="onNameChange(this)" value="{{ r.Name }}" required>
+                        </div>
+                        <div class="form-group">
+                            <label>GST Number</label>
+                            <div style="display:flex; gap:5px;">
+                                <input type="text" name="manual_gst[]" class="form-control gst-input" placeholder="GSTIN"
+                                    style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()" value="{{ r.GST_Number }}">
+                                <button type="button" class="btn-small" style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:0 8px; height:38px; margin-top:2px;" onclick="setGstNull(this)">NULL</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Date</label>
+                            <input type="date" name="manual_date[]" class="form-control date-input" placeholder="Date" value="{{ r.Formatted_Date }}">
+                        </div>
+                        <div class="form-group">
+                            <label>Bill Number</label>
+                            <input type="text" name="manual_invoice[]" class="form-control" placeholder="Bill #" value="{{ r.Invoice_Number }}">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Amount</label>
+                            <input type="number" step="0.01" name="amount[]" class="form-control amount-input"
+                                placeholder="Enter Amount" oninput="calculateGST(this)" value="{{ r.Total_Amount if r.get('gst_type') == 'inclusive' else r.Amount }}">
+                        </div>
+                        <div class="form-group">
+                            <label>GST Type</label>
+                            <select name="gst_type[]" class="form-control gst-type" onchange="calculateGST(this)">
+                                <option value="exclusive">Exclusive (Without GST)</option>
+                                <option value="inclusive" {{ 'selected' if r.get('gst_type') == 'inclusive' else '' }}>Inclusive (With 18% GST)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="gst-preview"
+                        style="background:#f8f9fa; padding:10px; border-radius:5px; font-size:0.85rem; color:#555; display:block; margin-top:-5px; border:1px solid #e2e8f0;">
+                        <strong>Base:</strong> <span class="prev-base">{{ "%.2f"|format(r.Amount) }}</span> |
+                        <span class="cgst-sgst-preview" style="{{ 'display:none;' if r.Bill_Type == 'igst' else '' }}">
+                            <strong>CGST(9%):</strong> <span class="prev-cgst">{{ "%.2f"|format(r.CGST_9) }}</span> |
+                            <strong>SGST(9%):</strong> <span class="prev-sgst">{{ "%.2f"|format(r.SGST_9) }}</span> |
+                        </span>
+                        <span class="igst-preview" style="{{ 'display:none;' if r.Bill_Type != 'igst' else '' }}">
+                            <strong>IGST(18%):</strong> <span class="prev-igst">{{ "%.2f"|format(r.IGST_18) }}</span> |
+                        </span>
+                        <strong>Total:</strong> <span class="prev-total">{{ "%.2f"|format(r.Total_Amount) }}</span>
+                    </div>
+                </div>
+                {% endfor %}
+                {% else %}
+                <div class="bill-card" data-bill-type="cgst_sgst"
+                    style="border: 1px solid var(--border-color); padding: 15px; margin-bottom: 20px; border-radius: 8px; background: white; position: relative;">
+                    <input type="hidden" name="bill_type[]" value="cgst_sgst" class="bill-type-input">
+                    <button type="button" class="btn-small"
+                        style="position: absolute; right: 10px; top: 10px; background: #fee2e2; color: #b91c1c; border:none; cursor:pointer;"
+                        onclick="removeBill(this)">Remove</button>
+                    <h3 class="form-title bill-title" style="margin-top: 0; border:none;">Bill Entry (CGST/SGST)</h3>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Name</label>
+                            <input type="text" name="manual_name[]" class="form-control name-input" placeholder="Name"
+                                list="party-list" oninput="onNameChange(this)" required>
+                        </div>
+                        <div class="form-group">
+                            <label>GST Number</label>
+                            <div style="display:flex; gap:5px;">
+                                <input type="text" name="manual_gst[]" class="form-control gst-input" placeholder="GSTIN"
+                                    style="text-transform: uppercase;" oninput="this.value = this.value.toUpperCase()">
+                                <button type="button" class="btn-small" style="background:#f1f5f9; color:#475569; border:1px solid #cbd5e1; padding:0 8px; height:38px; margin-top:2px;" onclick="setGstNull(this)">NULL</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Date</label>
+                            <input type="date" name="manual_date[]" class="form-control date-input" placeholder="Date">
+                        </div>
+                        <div class="form-group">
+                            <label>Bill Number</label>
+                            <input type="text" name="manual_invoice[]" class="form-control" placeholder="Bill #">
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Amount</label>
+                            <input type="number" step="0.01" name="amount[]" class="form-control amount-input"
+                                placeholder="Enter Amount" oninput="calculateGST(this)">
+                        </div>
+                        <div class="form-group">
+                            <label>GST Type</label>
+                            <select name="gst_type[]" class="form-control gst-type" onchange="calculateGST(this)">
+                                <option value="exclusive">Exclusive (Without GST)</option>
+                                <option value="inclusive">Inclusive (With 18% GST)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="gst-preview"
+                        style="background:#f8f9fa; padding:10px; border-radius:5px; font-size:0.85rem; color:#555; display:none; margin-top:-5px; border:1px solid #e2e8f0;">
+                        <strong>Base:</strong> <span class="prev-base">0.00</span> |
+                        <span class="cgst-sgst-preview">
+                            <strong>CGST(9%):</strong> <span class="prev-cgst">0.00</span> |
+                            <strong>SGST(9%):</strong> <span class="prev-sgst">0.00</span> |
+                        </span>
+                        <span class="igst-preview" style="display:none;">
+                            <strong>IGST(18%):</strong> <span class="prev-igst">0.00</span> |
+                        </span>
+                        <strong>Total:</strong> <span class="prev-total">0.00</span>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Global Summary Section -->
+            <div id="global-summary" style="background: white; border: 1px solid #cbd5e1; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05);">
+                <h3 style="margin-top: 0; color: var(--primary); border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 15px;">Input Auditing Summary</h3>
+                
+                <div style="display: flex; justify-content: space-between; gap: 20px;">
+                    <!-- Normal Bills Summary -->
+                    <div id="summary-normal" style="flex: 1;">
+                        <h4 style="margin: 0 0 10px 0; color: #1e293b;">CGST/SGST Bills</h4>
+                        <div style="display:flex; justify-content: space-between; font-size: 0.95rem; margin-bottom: 5px; color: #1e293b;"><span>Amount:</span> <span id="sum-normal-base">₹0.00</span></div>
+                        <div style="display:flex; justify-content: space-between; font-size: 0.95rem; margin-bottom: 5px; color: #475569;"><span>9% CGST:</span> <span id="sum-normal-cgst">₹0.00</span></div>
+                        <div style="display:flex; justify-content: space-between; font-size: 0.95rem; margin-bottom: 5px; color: #475569;"><span>9% SGST:</span> <span id="sum-normal-sgst">₹0.00</span></div>
+                        <div style="display:flex; justify-content: space-between; font-size: 1.05rem; font-weight: bold; margin-top: 10px; border-top: 1px dashed #cbd5e1; padding-top: 5px; color: #1e293b;"><span>Grand Total:</span> <span id="sum-normal-total">₹0.00</span></div>
+                    </div>
+
+                    <!-- IGST Bills Summary -->
+                    <div id="summary-igst" style="flex: 1; border-left: 1px solid #e2e8f0; padding-left: 20px;">
+                        <h4 style="margin: 0 0 10px 0; color: #1e293b;">IGST Bills</h4>
+                        <div style="display:flex; justify-content: space-between; font-size: 0.95rem; margin-bottom: 5px; color: #1e293b;"><span>Amount:</span> <span id="sum-igst-base">₹0.00</span></div>
+                        <div style="display:flex; justify-content: space-between; font-size: 0.95rem; margin-bottom: 5px; color: #475569;"><span>18% IGST:</span> <span id="sum-igst-igst">₹0.00</span></div>
+                        <div style="display:flex; justify-content: space-between; font-size: 1.05rem; font-weight: bold; margin-top: 10px; border-top: 1px dashed #cbd5e1; padding-top: 5px; color: #1e293b;"><span>Grand Total:</span> <span id="sum-igst-total">₹0.00</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Comparison Summary Section -->
+            <div id="comparison-summary" style="display:none; margin-top:20px; padding:20px; background:#f0f9ff; border:2px solid #bae6fd; border-radius:12px; text-align:center;">
+        <h3 style="color:#0369a1; font-size:1.1rem; margin-bottom:5px; text-transform:uppercase; letter-spacing:0.05em;">Audit Verification Summary (GST)</h3>
+        <div id="comparison-text" style="font-size:2rem; font-weight:800; margin:10px 0;"></div>
+        <div id="comparison-details" style="font-size:0.9rem; color:#64748b;"></div>
+    </div>
+
+            <div style="display: flex; gap: 10px; margin-bottom: 20px;">
+                <button type="button" class="btn-secondary" style="margin-top:0;" onclick="addBill('cgst_sgst')">+ Add Another Bill</button>
+                <button type="button" class="btn-secondary" style="margin-top:0;" onclick="addBill('igst')">+ Add IGST Bill</button>
+                <button type="submit" class="btn-accent" style="margin-top:0;">Generate Consolidated Excel</button>
+            </div>
+        </form>
+
+        <script>
+            let partyDatabase = {};
+            let otherTotal = {{ output_total | default(0) }};
+
+            function setMaxDate(input) {
+                const today = new Date().toISOString().split('T')[0];
+                input.setAttribute('max', today);
+            }
+
+            document.addEventListener('DOMContentLoaded', () => {
+                document.querySelectorAll('.date-input').forEach(setMaxDate);
+                
+                // If records were pre-loaded, calculate the summary
+                updateGlobalSummary();
+
+                // Apply global restriction if set
+                const monthSelector = document.getElementById('audit-month-selector');
+                if (monthSelector && monthSelector.value) {
+                    applyMonthRestriction(monthSelector);
+                }
+
+                fetch('/api/parties')
+                    .then(res => res.json())
+                    .then(data => {
+                        partyDatabase = data;
+                        populateDatalist();
+                    });
+            });
+
+            function setGstNull(btn) {
+                const card = btn.closest('.bill-card');
+                const gstInput = card.querySelector('.gst-input');
+                if (gstInput) {
+                    gstInput.value = "NULL";
+                }
+            }
+
+            function populateDatalist() {
+                let datalist = document.getElementById('party-list');
+                if (!datalist) {
+                    datalist = document.createElement('datalist');
+                    datalist.id = 'party-list';
+                    document.body.appendChild(datalist);
+                }
+                datalist.innerHTML = '';
+                for (const name in partyDatabase) {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    datalist.appendChild(option);
+                }
+            }
+
+            function onNameChange(inputElement) {
+                const card = inputElement.closest('.bill-card');
+                const gstInput = card.querySelector('.gst-input');
+                const name = inputElement.value;
+
+                if (partyDatabase[name] && gstInput) {
+                    gstInput.value = partyDatabase[name];
+                }
+            }
+
+            function calculateGST(element) {
+                const card = element.closest('.bill-card');
+                const amountVal = card.querySelector('.amount-input').value;
+                const isInclusive = card.querySelector('.gst-type').value === 'inclusive';
+                const billType = card.querySelector('.bill-type-input').value;
+                const preview = card.querySelector('.gst-preview');
+
+                if (!amountVal || isNaN(amountVal)) {
+                    preview.style.display = 'none';
+                    return;
+                }
+
+                let amount = parseFloat(amountVal);
+                let baseAmt, cgst, sgst, total;
+
+                if (isInclusive) {
+                    total = amount;
+                    baseAmt = total / 1.18;
+                } else {
+                    baseAmt = amount;
+                    total = baseAmt * 1.18;
+                }
+
+                card.querySelector('.prev-base').textContent = baseAmt.toFixed(2);
+                card.querySelector('.prev-total').textContent = total.toFixed(2);
+
+                if (billType === 'igst') {
+                    card.querySelector('.prev-igst').textContent = (baseAmt * 0.18).toFixed(2);
+                } else {
+                    card.querySelector('.prev-cgst').textContent = (baseAmt * 0.09).toFixed(2);
+                    card.querySelector('.prev-sgst').textContent = (baseAmt * 0.09).toFixed(2);
+                }
+
+                preview.style.display = 'block';
+                updateGlobalSummary();
+            }
+
+            function addBill(typeStr) {
+                const container = document.getElementById('bills-container');
+                const firstCard = container.querySelector('.bill-card');
+                const card = firstCard.cloneNode(true);
+
+                card.dataset.billType = typeStr;
+                card.querySelector('.bill-type-input').value = typeStr;
+                card.querySelector('.bill-title').textContent = typeStr === 'igst' ? 'Bill Entry (IGST)' : 'Bill Entry (CGST/SGST)';
+
+                if (typeStr === 'igst') {
+                    card.querySelector('.cgst-sgst-preview').style.display = 'none';
+                    card.querySelector('.igst-preview').style.display = 'inline';
+                } else {
+                    card.querySelector('.cgst-sgst-preview').style.display = 'inline';
+                    card.querySelector('.igst-preview').style.display = 'none';
+                }
+
+                card.querySelectorAll('input:not([type="hidden"])').forEach(input => input.value = '');
+                card.querySelectorAll('select').forEach(select => select.value = 'exclusive');
+                card.querySelectorAll('.gst-preview').forEach(preview => preview.style.display = 'none');
+                card.querySelectorAll('.date-input').forEach(setMaxDate);
+                
+                container.appendChild(card);
+                
+                // Inherit any active month restrictions
+                const monthSelector = document.getElementById('audit-month-selector');
+                if (monthSelector && monthSelector.value) {
+                    applyMonthRestriction(monthSelector);
+                }
+            }
+            function removeBill(btn) {
+                const container = document.getElementById('bills-container');
+                if (container.querySelectorAll('.bill-card').length > 1) {
+                    btn.closest('.bill-card').remove();
+                    updateGlobalSummary();
+                } else {
+                    alert("You must have at least one bill entry.");
+                }
+            }
+            
+            function updateGlobalSummary() {
+                let normBase = 0, normCgst = 0, normSgst = 0, normTotal = 0;
+                let igstBase = 0, igstTax = 0, igstTotal = 0;
+
+                const cards = document.querySelectorAll('.bill-card');
+                cards.forEach(card => {
+                    const type = card.querySelector('.bill-type-input').value;
+                    const baseStr = card.querySelector('.prev-base').textContent;
+                    const totalStr = card.querySelector('.prev-total').textContent;
+                    
+                    if (baseStr === "0.00" && totalStr === "0.00") return; // skip empty
+                    
+                    const base = parseFloat(baseStr) || 0;
+                    const total = parseFloat(totalStr) || 0;
+
+                    if (type === 'igst') {
+                        igstBase += base;
+                        igstTax += parseFloat(card.querySelector('.prev-igst').textContent) || 0;
+                        igstTotal += total;
+                    } else {
+                        normBase += base;
+                        normCgst += parseFloat(card.querySelector('.prev-cgst').textContent) || 0;
+                        normSgst += parseFloat(card.querySelector('.prev-sgst').textContent) || 0;
+                        normTotal += total;
+                    }
+                });
+
+                document.getElementById('sum-normal-base').textContent = '₹' + normBase.toFixed(2);
+                document.getElementById('sum-normal-cgst').textContent = '₹' + normCgst.toFixed(2);
+                document.getElementById('sum-normal-sgst').textContent = '₹' + normSgst.toFixed(2);
+                document.getElementById('sum-normal-total').textContent = '₹' + normTotal.toFixed(2);
+
+                document.getElementById('sum-igst-base').textContent = '₹' + igstBase.toFixed(2);
+                document.getElementById('sum-igst-igst').textContent = '₹' + igstTax.toFixed(2);
+                document.getElementById('sum-igst-total').textContent = '₹' + igstTotal.toFixed(2);
+
+                // --- Comparison Logic (GST ONLY) ---
+                const inputGst = normCgst + normSgst + igstTax;
+                const outputGst = otherTotal; // Now represents GST sum from DB 
+                const comparisonDiv = document.getElementById('comparison-summary');
+                const comparisonText = document.getElementById('comparison-text');
+                const comparisonDetails = document.getElementById('comparison-details');
+
+                if (inputGst > 0 || outputGst > 0) {
+                    comparisonDiv.style.display = 'block';
+                    const diff = Math.abs(inputGst - outputGst);
+                    if (inputGst > outputGst) {
+                        comparisonText.textContent = `You have ₹${diff.toFixed(2)} Extra GST`;
+                        comparisonText.style.color = '#16a34a'; // Green
+                    } else if (outputGst > inputGst) {
+                        comparisonText.textContent = `You have to pay ₹${diff.toFixed(2)} GST`;
+                        comparisonText.style.color = '#dc2626'; // Red
+                    } else {
+                        comparisonText.textContent = `Audit Balanced (GST)`;
+                        comparisonText.style.color = '#1e293b';
+                    }
+                    comparisonDetails.textContent = `Total Input GST: ₹${inputGst.toFixed(2)} | Total Output GST: ₹${outputGst.toFixed(2)}`;
+                } else {
+                    comparisonDiv.style.display = 'none';
+                }
+            }
+
+            // --- Save Party Logic ---
+            const billingForm = document.getElementById('billing-form');
+            if (billingForm) {
+                billingForm.addEventListener('submit', async function (e) {
+                    e.preventDefault();
+                    
+                    const cards = document.querySelectorAll('.bill-card');
+                    for (let card of cards) {
+                        const nameInput = card.querySelector('.name-input');
+                        const gstInput = card.querySelector('.gst-input');
+                        const name = nameInput.value.trim();
+                        const gst = gstInput.value.trim().toUpperCase();
+                        
+                        // Check if party exists in local database (case-insensitive)
+                        const nameLower = name.toLowerCase();
+                        const partyExists = Object.keys(partyDatabase).some(key => key.toLowerCase() === nameLower);
+                        
+                        let saveInput = card.querySelector('.save-party-flag');
+                        if (!saveInput) {
+                            saveInput = document.createElement('input');
+                            saveInput.type = 'hidden';
+                            saveInput.name = 'save_party[]';
+                            saveInput.className = 'save-party-flag';
+                            card.appendChild(saveInput);
+                        }
+                                
+                        if (name && gst && !partyExists) {
+                            const confirmSave = confirm(`The party "${name}" with GST "${gst}" is new. Would you like to save it to your parties list for future use?`);
+                            saveInput.value = confirmSave ? 'true' : 'false';
+                            
+                            // Track in memory so we don't ask again for the same name in this batch
+                            if (confirmSave) {
+                                partyDatabase[name] = gst;
+                            }
+                        } else {
+                            // If it exists or fields are empty, don't save
+                            saveInput.value = 'false';
+                        }
+                    }
+                    
+                    // Now submit the form
+                    billingForm.submit();
+                });
+            }
+
+            function applyMonthRestriction(input) {
+                const monthVal = input.value;
+                if (!monthVal) {
+                    document.querySelectorAll('.date-input').forEach(dateInput => {
+                        dateInput.removeAttribute('min');
+                        setMaxDate(dateInput);
+                    });
+                    return;
+                }
+                
+                const parts = monthVal.split('-');
+                const year = parseInt(parts[0]);
+                const month = parseInt(parts[1]);
+                
+                const minDate = `${monthVal}-01`;
+                const lastDay = new Date(year, month, 0).getDate();
+                const maxDate = `${monthVal}-${lastDay.toString().padStart(2, '0')}`;
+                
+                document.querySelectorAll('.date-input').forEach(dateInput => {
+                    dateInput.setAttribute('min', minDate);
+                    const today = new Date().toISOString().split('T')[0];
+                    const enforcedMax = maxDate > today ? today : maxDate;
+                    dateInput.setAttribute('max', enforcedMax);
+                    
+                    // If empty, or out of bounds, set to the 1st of the restricted month
+                    // This forces the popup calendar to open directly to the correct month
+                    if (!dateInput.value || dateInput.value < minDate || dateInput.value > enforcedMax) {
+                        dateInput.value = minDate;
+                    }
+                });
+            }
+        </script>
+
+        <div class="info-section">
+            <h3>Features:</h3>
+            <ul>
+                <li>Instant Extraction via text processing</li>
+                <li>Regex-based intelligent fields targeting</li>
+                <li>Export exactly to Excel and PDF</li>
+                <li>Includes AI Confidence Scores</li>
+            </ul>
+        </div>
+        <div class="footer">Designed by Vignesh</div>
+    </div>
+</body>
+
+</html>

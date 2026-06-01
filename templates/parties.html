@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Manage Parties</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='theme.js') }}"></script>
+</head>
+
+<body>
+    <div id="loader" class="loader-wrapper">
+        <div class="loader-container">
+            <div class="orbital-ring"></div>
+            <img src="{{ url_for('static', filename='logo_transparent.png') }}" alt="Logo" class="loader-logo">
+        </div>
+        <p>Syncing Party Database...</p>
+    </div>
+    
+    <div class="top-nav">
+        <div id="live-clock"></div>
+        <div style="display:flex; gap:10px;">
+            <a href="{{ url_for('home') }}" class="btn-logout" style="background:rgba(30,58,138,0.1); color:var(--primary); border-color:rgba(30,58,138,0.2);">← Dashboard</a>
+        </div>
+    </div>
+    
+    <div class="container result-container">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h1 style="color: var(--primary);">Manage Party Details</h1>
+            <div style="display: flex; gap: 10px;">
+                <a href="{{ url_for('export_parties') }}" class="btn-accent" style="margin: 0;">↓ Export CSV</a>
+                <a href="{{ url_for('home') }}" class="btn-secondary" style="margin: 0;">← Back</a>
+            </div>
+        </div>
+        <p>Save business names and their exact GST numbers below. The main billing page will dynamically autofill the
+            GSTIN field for you whenever you begin typing a saved Name!</p>
+
+        <div class="search-box" style="margin-top: 20px;">
+            <input type="text" id="partySearch" class="form-control" placeholder="🔍 Search saved parties..." onkeyup="filterParties()">
+        </div>
+
+        <div class="card" style="padding: 20px; margin-top:20px;">
+            <h3 style="margin-top:0;">Add New Party</h3>
+            <form action="/parties" method="post" style="display:flex; gap:10px; align-items:flex-end;">
+                <input type="hidden" name="action" value="add">
+                <div class="form-group" style="flex:2;">
+                    <label>Party Name</label>
+                    <input type="text" name="party_name" class="form-control" placeholder="Company Name" required>
+                </div>
+                <div class="form-group" style="flex:1;">
+                    <label>GST Number</label>
+                    <input type="text" name="party_gst" class="form-control" placeholder="GSTIN"
+                        style="text-transform: uppercase;" required>
+                </div>
+                <button type="submit" class="btn-primary" style="margin-bottom:0px; height: 42px;">Save Party</button>
+            </form>
+        </div>
+
+        <div class="card" style="padding: 20px; margin-top: 20px;">
+            <h3 style="margin-top:0;">Saved Parties ({{ parties|length }})</h3>
+            {% if parties %}
+            <table id="partiesTable" style="width:100%; text-align:left; border-collapse: collapse; margin-top: 15px;">
+                <thead>
+                    <tr style="border-bottom: 2px solid var(--border-color-solid); color:var(--text-muted);">
+                        <th style="padding:12px;">Party Name</th>
+                        <th style="padding:12px;">GST Number</th>
+                        <th style="padding:12px; text-align:right;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for name, gst in parties.items() %}
+                    <tr class="party-row" style="border-bottom: 1px solid var(--border-color-solid);">
+                        <td style="padding:12px; font-weight:600; color: var(--text-main);">{{ name }}</td>
+                        <td style="padding:12px; font-family: monospace; font-size: 1rem;">
+                            <span class="gst-text">{{ gst }}</span>
+                            <button onclick="copyToClipboard('{{ gst }}', this)" class="btn-small" style="margin-left:8px; padding: 2px 8px; font-size: 0.7rem;">Copy</button>
+                        </td>
+                        <td style="padding:12px; text-align:right;">
+                            <form action="/parties" method="post" style="display:inline;">
+                                <input type="hidden" name="action" value="delete">
+                                <input type="hidden" name="party_name" value="{{ name }}">
+                                <button type="submit" class="btn-small"
+                                    style="background: var(--danger); color: white; border:none; border-radius:6px; font-weight:600;">Remove</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div
+                style="padding: 20px; text-align: center; color: #888; background: #f8f9fa; border-radius: 5px; margin-top:15px;">
+                No parties saved yet. Add one above!
+            </div>
+            {% endif %}
+        </div>
+        <div class="footer">Designed by Vignesh</div>
+    </div>
+
+    <script>
+        function filterParties() {
+            const input = document.getElementById('partySearch');
+            const filter = input.value.toLowerCase();
+            const table = document.getElementById('partiesTable');
+            const tr = table.getElementsByTagName('tr');
+
+            for (let i = 1; i < tr.length; i++) {
+                const tdName = tr[i].getElementsByTagName('td')[0];
+                const tdGst = tr[i].getElementsByTagName('td')[1];
+                if (tdName || tdGst) {
+                    const txtValueName = tdName.textContent || tdName.innerText;
+                    const txtValueGst = tdGst.textContent || tdGst.innerText;
+                    if (txtValueName.toLowerCase().indexOf(filter) > -1 || txtValueGst.toLowerCase().indexOf(filter) > -1) {
+                        tr[i].style.display = "";
+                        tr[i].style.animation = "fadeIn 0.3s ease forwards";
+                    } else {
+                        tr[i].style.display = "none";
+                    }
+                }
+            }
+        }
+
+        function copyToClipboard(text, btn) {
+            navigator.clipboard.writeText(text).then(() => {
+                const originalText = btn.innerText;
+                btn.innerText = 'Copied!';
+                btn.style.background = '#10B981';
+                btn.style.color = 'white';
+                setTimeout(() => {
+                    btn.innerText = originalText;
+                    btn.style.background = '';
+                    btn.style.color = '';
+                }, 2000);
+            });
+        }
+
+        // Trigger confetti if a party was just saved (dummy check for demonstration)
+        {% if request.method == 'POST' and request.form.get('action') == 'add' %}
+            window.addEventListener('load', () => {
+                createConfetti();
+            });
+        {% endif %}
+
+        function createConfetti() {
+            for(let i=0; i<50; i++) {
+                const confetti = document.createElement('div');
+                confetti.style.position = 'fixed';
+                confetti.style.width = '10px';
+                confetti.style.height = '10px';
+                confetti.style.backgroundColor = ['#FF8C00', '#FFD700', '#FF4500', '#FFFFFF'][Math.floor(Math.random()*4)];
+                confetti.style.top = '-10px';
+                confetti.style.left = Math.random() * 100 + 'vw';
+                confetti.style.zIndex = '9999';
+                confetti.style.borderRadius = '2px';
+                confetti.style.animation = `fall ${Math.random() * 3 + 2}s linear forwards`;
+                document.body.appendChild(confetti);
+                setTimeout(() => confetti.remove(), 5000);
+            }
+        }
+    </script>
+    <style>
+        @keyframes fall {
+            to { transform: translateY(110vh) rotate(360deg); opacity: 0; }
+        }
+        .party-row { transition: 0.3s; }
+        .party-row:hover { background: rgba(255,140,0,0.05); }
+    </style>
+</body>
+
+</html>

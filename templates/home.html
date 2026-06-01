@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Signages Maker Audit</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='theme.js') }}"></script>
+    <script src="{{ url_for('static', filename='particles.js') }}" defer></script>
+</head>
+
+<body>
+    <div id="loader" class="loader-wrapper">
+        <div class="loader-container">
+            <div class="orbital-ring"></div>
+            <img src="{{ url_for('static', filename='logo_transparent.png') }}" alt="Logo" class="loader-logo">
+        </div>
+        <p>Initializing Official Audit System...</p>
+    </div>
+    
+    <div class="top-nav">
+        <div id="live-clock"></div>
+        <a href="{{ url_for('logout') }}" class="btn-logout">Log out</a>
+    </div>
+    
+    <div class="home-container">
+        <h1 class="home-title">Signages Maker Audit</h1>
+        <p class="home-subtitle">Please select a tool from the dashboard below to get started.</p>
+        
+        <div class="stats-grid">
+            <div class="stat-card" style="--delay: 0.2s">
+                <div class="stat-value">{{ stats.audit_month if stats.audit_month else 'None' }}</div>
+                <div class="stat-label">Active Month</div>
+            </div>
+            <div class="stat-card" style="--delay: 0.3s">
+                <div class="stat-value">{{ stats.last_action }}</div>
+                <div class="stat-label">System Status</div>
+            </div>
+        </div>
+
+        <div class="audit-month-panel">
+            <label>Change Audit Month:</label>
+            <input type="month" id="global-audit-month" value="{{ audit_month }}" onchange="updateGlobalMonth(this.value)">
+        </div>
+
+        <div class="home-buttons">
+            <a href="{{ url_for('input_audit') }}" class="home-btn btn-input">Input Auditing</a>
+            <a href="{{ url_for('output_audit') }}" class="home-btn btn-output">Output Auditing</a>
+            <a href="{{ url_for('history') }}" class="home-btn" style="background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);">Audit History</a>
+            <a href="{{ url_for('manage_parties') }}" class="home-btn btn-parties">Manage Parties</a>
+        </div>
+        <div class="footer">Designed by Vignesh</div>
+    </div>
+    <script>
+        function updateGlobalMonth(val) {
+            fetch('/set_audit_month', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ month: val })
+            });
+        }
+    </script>
+</body>
+
+</html>
